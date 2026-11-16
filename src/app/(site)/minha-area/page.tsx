@@ -20,9 +20,10 @@ export default async function MinhaArea({ searchParams }: Props) {
   const { bemvindo } = await searchParams;
   const { supabase, user, aluno } = await exigirAluno();
 
-  const [{ data: aulas }, { data: progresso }] = await Promise.all([
+  const [{ data: aulas }, { data: progresso }, { data: quizzes }] = await Promise.all([
     supabase.from("aulas").select("id, numero, titulo").eq("publicada", true).order("numero"),
     supabase.from("progresso_aluno").select("item").eq("aluno_id", aluno.id),
+    supabase.from("resultados_quiz").select("acertos, total").eq("aluno_id", aluno.id),
   ]);
 
   const itens: ItemChecklist[] = [
@@ -47,7 +48,7 @@ export default async function MinhaArea({ searchParams }: Props) {
 
       <Conquistas
         usuario={user.id}
-        dados={{ itens: feitos, aulasPublicadas: (aulas ?? []).map((a) => a.id), odsInteresse: aluno.ods_interesse }}
+        dados={{ itens: feitos, aulasPublicadas: (aulas ?? []).map((a) => a.id), odsInteresse: aluno.ods_interesse, quizzes: quizzes ?? [] }}
       />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">

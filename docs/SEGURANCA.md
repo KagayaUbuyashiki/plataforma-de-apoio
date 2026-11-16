@@ -32,9 +32,16 @@ Testes automáticos: `npm run test:seguranca` (precisa do Supabase local: `npx s
 - [x] Páginas: `/admin/*` exige `exigirInstrutor()`, `/minha-area/*` exige `exigirAluno()`; o middleware manda visitantes para `/entrar`.
 - [x] Avisos de segurança do Supabase (Advisors → Security) revisados em 05/11/2026, depois das migrações 0005 e 0006:
   - "RLS sem políticas" em `contas_login`, `tokens_aluno`, `tentativas_acesso` e `instrutores_autorizados`: **intencional** (só o servidor acessa).
-  - Funções `security definer` executáveis: `eh_instrutor`, `verificar_turma` e `enviar_avaliacao` são públicas de propósito (regras de leitura e avaliação anônima); `eh_aluno`, `meu_aluno_id` e `salvar_ficha` só para logados (0006 tirou o acesso de visitantes).
+  - Funções `security definer` executáveis: `eh_instrutor`, `verificar_turma` e `enviar_avaliacao` são públicas de propósito (regras de leitura e avaliação anônima); `eh_aluno`, `meu_aluno_id` e `salvar_ficha` só para logados (0006 tirou o acesso de visitantes). `quiz_da_aula` e `corrigir_quiz` (0008) são públicas de propósito: visitantes também fazem o quiz, e elas nunca devolvem a resposta antes do envio nem gravam resultado para quem não é aluno.
   - "Proteção contra senhas vazadas" desligada: ligar no painel (Authentication → Policies) se o plano do Supabase permitir.
 - [ ] Rodar os avisos de novo depois de cada migração.
+
+## Área Aprender (desafios e quiz)
+- [x] Os exemplos do dicionário, dos erros comuns e dos laboratórios rodam em iframe com `sandbox` vazio: nenhum script roda.
+- [x] Desafios: o código do aluno é desenhado num iframe `sandbox="allow-same-origin"` **sem** `allow-scripts`. O site lê os estilos para corrigir, mas nenhum script do aluno é executado.
+- [x] Itens `desafio:<slug>` só entram no checklist do próprio aluno, com formato validado no banco. (Teste.) Como a correção é no navegador, dá para marcar sem resolver: aceito, porque é autoaprendizagem.
+- [x] Quiz: as respostas certas ficam em `quiz_perguntas`, que só instrutores leem. `quiz_da_aula` entrega as perguntas sem a resposta e só de aulas publicadas; `corrigir_quiz` corrige no banco e grava o resultado só para o próprio aluno. (Testes.)
+- [x] Ninguém insere ou altera `resultados_quiz` direto; o aluno só lê os próprios resultados. (Teste.)
 
 ## Limite de tentativas
 - [x] Login: 5 erros por usuário e 30 por IP a cada 15 minutos. Código: 10 erros por IP a cada 15 minutos. (Testes.)

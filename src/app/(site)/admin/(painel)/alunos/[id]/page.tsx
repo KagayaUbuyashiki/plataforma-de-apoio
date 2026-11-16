@@ -25,9 +25,10 @@ export default async function AdminAluno({ params }: Props) {
   const { data: aluno } = await supabase.from("alunos").select("*").eq("id", id).maybeSingle();
   if (!aluno) notFound();
 
-  const [{ data: aulas }, { data: progresso }] = await Promise.all([
+  const [{ data: aulas }, { data: progresso }, { data: quizzes }] = await Promise.all([
     supabase.from("aulas").select("id, numero, titulo").eq("publicada", true).order("numero"),
     supabase.from("progresso_aluno").select("item, concluido_em").eq("aluno_id", id),
+    supabase.from("resultados_quiz").select("aula_id, acertos, total, feito_em").eq("aluno_id", id),
   ]);
   let usuario = "";
   if (aluno.user_id && contasConfiguradas()) {
@@ -42,7 +43,7 @@ export default async function AdminAluno({ params }: Props) {
   const ods = aluno.ods_interesse ? getOds(aluno.ods_interesse) : undefined;
   const todosItens = (progresso ?? []).map((p) => p.item);
   // "Curioso(a)" depende do navegador do aluno, então não aparece aqui.
-  const medalhas = calcularConquistas({ itens: todosItens, aulasPublicadas: (aulas ?? []).map((a) => a.id), odsInteresse: aluno.ods_interesse }).filter(
+  const medalhas = calcularConquistas({ itens: todosItens, aulasPublicadas: (aulas ?? []).map((a) => a.id), odsInteresse: aluno.ods_interesse, quizzes: quizzes ?? [] }).filter(
     (c) => c.id !== "curioso",
   );
   const exp = EXPERIENCIAS.find((e) => e.valor === aluno.experiencia)?.rotulo;
@@ -112,6 +113,27 @@ export default async function AdminAluno({ params }: Props) {
       </div>
 
       <ProgressoDesafios itens={todosItens} comLinks={false} />
+
+      <section className={`${cartao} flex flex-col gap-3`}>
+        <h2 className="text-xl font-extrabold">Quizzes</h2>
+        {quizzes?.length ? (
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {quizzes.map((q) => {
+              const a = (aulas ?? []).find((x) => x.id === q.aula_id);
+              return (
+                <li key={q.aula_id} className="flex items-center justify-between gap-3 rounded-xl bg-white/60 px-3 py-2 text-sm">
+                  <span className="font-semibold">{a ? `Aula ${a.numero}: ${a.titulo}` : "Aula"}</span>
+                  <span className={`rounded-full px-2.5 py-0.5 font-extrabold tabular-nums ${q.acertos === q.total ? "bg-emerald-100 text-emerald-800" : "bg-white"}`}>
+                    {q.acertos}/{q.total}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="text-sm text-tinta-suave">Ainda não respondeu nenhum quiz.</p>
+        )}
+      </section>
 
       <section className={`${cartao} flex flex-col gap-3`}>
         <h2 className="text-xl font-extrabold">

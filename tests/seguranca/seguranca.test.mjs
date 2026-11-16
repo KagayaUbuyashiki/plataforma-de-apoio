@@ -362,6 +362,79 @@ describe("Instrutor não mexe em contas que não são de aluno", () => {
   });
 });
 
+describe("Quiz: a resposta certa não vaza e cada um só vê o próprio resultado", () => {
+  let aula, rascunho, perguntas, A, B, clienteA, clienteB;
+  before(async () => {
+    const { data: a1 } = await admin.from("aulas").insert({ numero: 90, slug: `quiz-${sufixo()}`, titulo: "Aula do quiz", publicada: true }).select("id").single();
+    const { data: a2 } = await admin.from("aulas").insert({ numero: 91, slug: `rascunho-${sufixo()}`, titulo: "Rascunho", publicada: false }).select("id").single();
+    aula = a1.id;
+    rascunho = a2.id;
+    const { data: ps } = await admin
+      .from("quiz_perguntas")
+      .insert([
+        { aula_id: aula, ordem: 1, pergunta: "Pergunta 1?", alternativas: ["a", "b"], correta: 1, explicacao: "x" },
+        { aula_id: aula, ordem: 2, pergunta: "Pergunta 2?", alternativas: ["a", "b", "c"], correta: 2, explicacao: "y" },
+        { aula_id: rascunho, ordem: 1, pergunta: "Secreta?", alternativas: ["a", "b"], correta: 0 },
+      ])
+      .select("id, aula_id");
+    perguntas = ps.filter((p) => p.aula_id === aula).map((p) => p.id);
+    const a = await alunoComCodigo();
+    const b = await alunoComCodigo();
+    A = { ...a, ...(await primeiroAcesso(await novaPagina(), a.codigo)) };
+    B = { ...b, ...(await primeiroAcesso(await novaPagina(), b.codigo)) };
+    await idDoUsuario(A.usuario);
+    await idDoUsuario(B.usuario);
+    clienteA = await clienteDe(A.usuario, A.senha);
+    clienteB = await clienteDe(B.usuario, B.senha);
+  });
+  after(async () => {
+    await admin.from("aulas").delete().in("id", [aula, rascunho]);
+  });
+
+  test("visitante e aluno não leem a tabela de perguntas (com as respostas)", async () => {
+    const anon = createClient(URL_SB, PUB, { auth: { persistSession: false } });
+    for (const c of [anon, clienteA]) {
+      const { data, error } = await c.from("quiz_perguntas").select("*");
+      assert.ok(error || data.length === 0, "leu as perguntas com as respostas");
+    }
+  });
+
+  test("quiz_da_aula não devolve a resposta certa e não mostra aula não publicada", async () => {
+    const anon = createClient(URL_SB, PUB, { auth: { persistSession: false } });
+    const { data } = await anon.rpc("quiz_da_aula", { p_aula: aula });
+    assert.equal(data.length, 2);
+    for (const q of data) assert.deepEqual(Object.keys(q).sort(), ["alternativas", "id", "pergunta"]);
+    const { data: r } = await anon.rpc("quiz_da_aula", { p_aula: rascunho });
+    assert.equal(r.length, 0);
+    const { error } = await anon.rpc("corrigir_quiz", { p_aula: rascunho, p_respostas: {} });
+    assert.ok(error, "corrigiu quiz de aula não publicada");
+  });
+
+  test("corrigir_quiz grava só para o próprio aluno e guarda o melhor resultado", async () => {
+    await clienteA.rpc("corrigir_quiz", { p_aula: aula, p_respostas: { [perguntas[0]]: 1, [perguntas[1]]: 2 } });
+    await clienteA.rpc("corrigir_quiz", { p_aula: aula, p_respostas: { [perguntas[0]]: 0, [perguntas[1]]: 0 } });
+    const { data } = await admin.from("resultados_quiz").select("aluno_id, acertos, total").eq("aula_id", aula);
+    assert.equal(data.length, 1);
+    assert.equal(data[0].aluno_id, A.id);
+    assert.equal(data[0].acertos, 2);
+    // Visitante corrige, mas nada é gravado
+    const anon = createClient(URL_SB, PUB, { auth: { persistSession: false } });
+    await anon.rpc("corrigir_quiz", { p_aula: aula, p_respostas: { [perguntas[0]]: 1 } });
+    const { data: d2 } = await admin.from("resultados_quiz").select("aluno_id").eq("aula_id", aula);
+    assert.equal(d2.length, 1);
+  });
+
+  test("aluno não lê o resultado de outro nem grava ou altera resultados direto", async () => {
+    const { data } = await clienteB.from("resultados_quiz").select("*").eq("aluno_id", A.id);
+    assert.equal(data.length, 0);
+    const r1 = await clienteB.from("resultados_quiz").insert({ aluno_id: B.id, aula_id: aula, acertos: 2, total: 2 });
+    assert.ok(r1.error, "aluno inseriu resultado direto");
+    await clienteA.from("resultados_quiz").update({ acertos: 99 }).eq("aluno_id", A.id);
+    const { data: d } = await admin.from("resultados_quiz").select("acertos").eq("aluno_id", A.id).eq("aula_id", aula).single();
+    assert.equal(d.acertos, 2);
+  });
+});
+
 describe("Login", () => {
   test("visitante não acessa a minha área", async () => {
     const page = await novaPagina();

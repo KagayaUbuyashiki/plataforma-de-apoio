@@ -4,6 +4,9 @@ import { notFound } from "next/navigation";
 import { Aviso } from "@/components/Aviso";
 import { Icone, IconeCaixa } from "@/components/Icone";
 import { Markdown } from "@/components/Markdown";
+import { Quiz, type PerguntaQuiz } from "@/components/aprender/Quiz";
+import { supabaseConfigurado } from "@/lib/supabase/config";
+import { createClient } from "@/lib/supabase/server";
 import { buscarAula } from "@/lib/dados";
 import { formatarData } from "@/lib/formatar";
 
@@ -20,6 +23,18 @@ export default async function AulaDetalhe({ params }: Props) {
   const { dados: aula, erro } = await buscarAula((await params).slug);
   if (erro) return <Aviso tipo="erro">Não foi possível carregar a aula: {erro}</Aviso>;
   if (!aula) notFound();
+
+  // Perguntas do quiz (sem a resposta certa: ela só sai do banco depois do envio).
+  let perguntas: PerguntaQuiz[] = [];
+  if (aula.publicada && supabaseConfigurado()) {
+    const supabase = await createClient();
+    const { data } = await supabase.rpc("quiz_da_aula", { p_aula: aula.id });
+    perguntas = ((data ?? []) as { id: string; pergunta: string; alternativas: unknown }[]).map((q) => ({
+      id: q.id,
+      pergunta: q.pergunta,
+      alternativas: Array.isArray(q.alternativas) ? q.alternativas.map(String) : [],
+    }));
+  }
 
   return (
     <article className="grid gap-8 lg:grid-cols-[1fr_18rem]">
@@ -48,6 +63,16 @@ export default async function AulaDetalhe({ params }: Props) {
           <div data-revelar style={{ "--d": 2 } as React.CSSProperties} className="vidro-forte mt-6 rounded-3xl p-6 sm:p-10">
             <Markdown>{aula.conteudo_md}</Markdown>
           </div>
+        )}
+        {perguntas.length > 0 && (
+          <section id="quiz" data-revelar className="vidro-forte mt-6 scroll-mt-28 rounded-3xl p-6 sm:p-10">
+            <span className="chip">Quiz rápido</span>
+            <h2 className="mt-3 text-2xl font-extrabold tracking-tight">Teste o que você aprendeu</h2>
+            <p className="mt-1 mb-6 font-medium text-tinta-suave">
+              {perguntas.length} {perguntas.length === 1 ? "pergunta" : "perguntas"} sobre esta aula. Não vale nota: é para você ver o que já sabe.
+            </p>
+            <Quiz aulaId={aula.id} perguntas={perguntas} />
+          </section>
         )}
       </div>
 
